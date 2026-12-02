@@ -59,7 +59,7 @@ jobs:
     # save updated caches below, in the pushed branch's scope.
     - name: Restore Go caches
       id: cache
-      uses: brandboat/harvester-actions/actions/restore-buildkit-cache-mounts@676bc978aea8b6d9bb9cbf53bbdc18c54204f566 # TODO: switch to harvester/harvester-actions once merged
+      uses: brandboat/harvester-actions/actions/restore-buildkit-cache-mounts@7f8411398b48841c44d59898622bf413588408fe # TODO: switch to harvester/harvester-actions once merged
       with:
         key: ${{ steps.cache-config.outputs.key }}
         restore-keys: |
@@ -95,7 +95,7 @@ jobs:
 
     - name: Save Go caches
       if: ${{ env.GO_CACHE_WRITE == 'true' && steps.cache.outputs.cache-hit != 'true' }}
-      uses: brandboat/harvester-actions/actions/save-buildkit-cache-mounts@676bc978aea8b6d9bb9cbf53bbdc18c54204f566 # TODO: switch to harvester/harvester-actions once merged
+      uses: brandboat/harvester-actions/actions/save-buildkit-cache-mounts@7f8411398b48841c44d59898622bf413588408fe # TODO: switch to harvester/harvester-actions once merged
       with:
         key: ${{ steps.cache-config.outputs.key }}
         mounts: ${{ steps.cache-config.outputs.mounts }}
