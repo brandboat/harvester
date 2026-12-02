@@ -46,7 +46,6 @@ jobs:
         CACHE_PREFIX: harvester-go-v2-${{ runner.os }}-${{ matrix.arch }}-${{ hashFiles('Dockerfile', 'go.mod', 'go.sum', '.golangci.yaml') }}
       run: |
         echo "prefix=$CACHE_PREFIX" >> "$GITHUB_OUTPUT"
-        echo "key=$CACHE_PREFIX-$GITHUB_SHA" >> "$GITHUB_OUTPUT"
         {
           echo "mounts<<EOF"
           echo "harvester-go-mod-$MK_CI_REPO_ID"
@@ -59,11 +58,10 @@ jobs:
     # save updated caches below, in the pushed branch's scope.
     - name: Restore Go caches
       id: cache
-      uses: brandboat/harvester-actions/actions/restore-buildkit-cache-mounts@7f8411398b48841c44d59898622bf413588408fe # TODO: switch to harvester/harvester-actions once merged
+      uses: brandboat/harvester-actions/actions/restore-buildkit-cache-mounts@888716d1f046e3929959b3e6f0ec4af12e6f7022 # TODO: switch to harvester/harvester-actions once merged
       with:
-        key: ${{ steps.cache-config.outputs.key }}
-        restore-keys: |
-          ${{ steps.cache-config.outputs.prefix }}-
+        # Restores <prefix>-<sha>, else the newest <prefix>- entry.
+        key-prefix: ${{ steps.cache-config.outputs.prefix }}
         mounts: ${{ steps.cache-config.outputs.mounts }}
 
     - name: Set Build Environment Variables
@@ -95,9 +93,10 @@ jobs:
 
     - name: Save Go caches
       if: ${{ env.GO_CACHE_WRITE == 'true' && steps.cache.outputs.cache-hit != 'true' }}
-      uses: brandboat/harvester-actions/actions/save-buildkit-cache-mounts@7f8411398b48841c44d59898622bf413588408fe # TODO: switch to harvester/harvester-actions once merged
+      uses: brandboat/harvester-actions/actions/save-buildkit-cache-mounts@888716d1f046e3929959b3e6f0ec4af12e6f7022 # TODO: switch to harvester/harvester-actions once merged
       with:
-        key: ${{ steps.cache-config.outputs.key }}
+        # Saves under <prefix>-<sha>.
+        key-prefix: ${{ steps.cache-config.outputs.prefix }}
         mounts: ${{ steps.cache-config.outputs.mounts }}
 
   build-push-images:
