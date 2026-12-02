@@ -29,28 +29,20 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
 
-    - name: Prepare Go cache keys
-      id: cache-config
-      env:
-        CACHE_PREFIX: harvester-go-v2-${{ runner.os }}-${{ matrix.arch }}-${{ hashFiles('Dockerfile', 'go.mod', 'go.sum', '.golangci.yaml') }}
-      run: |
-        echo "prefix=$CACHE_PREFIX" >> "$GITHUB_OUTPUT"
-        {
-          echo "mounts<<EOF"
-          echo "harvester-go-mod-$MK_CI_REPO_ID"
-          echo "harvester-go-build-$MK_CI_REPO_ID"
-          echo "harvester-golangci-$MK_CI_REPO_ID"
-          echo "EOF"
-        } >> "$GITHUB_OUTPUT"
-
     # Restores now; on branch pushes it also saves the caches at job end.
     - name: Go caches
       id: cache
       uses: brandboat/harvester-actions/actions/buildkit-cache-mounts@bee8d82f57ebad74153358547e80c5fe6dc08c49 # TODO: switch to harvester/harvester-actions once merged
       with:
-        # Restores <prefix>-<sha>, else the newest <prefix>- entry.
-        key-prefix: ${{ steps.cache-config.outputs.prefix }}
-        mounts: ${{ steps.cache-config.outputs.mounts }}
+        # The hash starts a fresh cache when the Go version (Dockerfile),
+        # dependencies, or lint config change; bump v2 to drop all old caches.
+        key: harvester-go-v2-${{ runner.os }}-${{ matrix.arch }}-${{ hashFiles('Dockerfile', 'go.mod', 'go.sum', '.golangci.yaml') }}-${{ github.sha }}
+        restore-keys: harvester-go-v2-${{ runner.os }}-${{ matrix.arch }}-${{ hashFiles('Dockerfile', 'go.mod', 'go.sum', '.golangci.yaml') }}-
+        # Must match the id= of the cache mounts in the Dockerfile.
+        mounts: |
+          harvester-go-mod-${{ env.MK_CI_REPO_ID }}
+          harvester-go-build-${{ env.MK_CI_REPO_ID }}
+          harvester-golangci-${{ env.MK_CI_REPO_ID }}
 
     - name: Run make validate
       run: |
