@@ -8,6 +8,7 @@ on:
   push:
     branches:
       - ci-cache-shared-actions
+      - ci-cache-auto-save
   pull_request:
 
 permissions:
@@ -24,44 +25,30 @@ jobs:
     env:
       BUILDX_BUILDER: default
       MK_CI_REPO_ID: ci-${{ matrix.arch }}
-      GO_CACHE_WRITE: ${{ github.event_name == 'push' && github.ref_type == 'branch' }}
     steps:
     - name: Checkout code
       uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
 
-    - name: Prepare Go cache keys
-      id: cache-config
-      env:
-        CACHE_PREFIX: harvester-go-v2-${{ runner.os }}-${{ matrix.arch }}-${{ hashFiles('Dockerfile', 'go.mod', 'go.sum', '.golangci.yaml') }}
-      run: |
-        echo "prefix=$CACHE_PREFIX" >> "$GITHUB_OUTPUT"
-        {
-          echo "mounts<<EOF"
-          echo "harvester-go-mod-$MK_CI_REPO_ID"
-          echo "harvester-go-build-$MK_CI_REPO_ID"
-          echo "harvester-golangci-$MK_CI_REPO_ID"
-          echo "EOF"
-        } >> "$GITHUB_OUTPUT"
-
-    - name: Restore Go caches
+    # Restores now; on branch pushes it also saves the caches at job end.
+    - name: Go caches
       id: cache
-      uses: brandboat/harvester-actions/actions/restore-buildkit-cache-mounts@888716d1f046e3929959b3e6f0ec4af12e6f7022
+      uses: brandboat/harvester-actions/actions/buildkit-cache-mounts@588b480ceda7ecb9fa12e1b7ea1c4aca034c496a # TODO: switch to harvester/harvester-actions once merged
       with:
-        # Restores <prefix>-<sha>, else the newest <prefix>- entry.
-        key-prefix: ${{ steps.cache-config.outputs.prefix }}
-        mounts: ${{ steps.cache-config.outputs.mounts }}
+        # Restores <prefix>-<sha>, else the newest <prefix>- entry, and saves
+        # under <prefix>-<sha>. The hash starts a fresh cache when the Go
+        # version (Dockerfile), dependencies, or lint config change; bump v2
+        # to drop all old caches.
+        key-prefix: harvester-go-v2-${{ runner.os }}-${{ matrix.arch }}-${{ hashFiles('Dockerfile', 'go.mod', 'go.sum', '.golangci.yaml') }}
+        # Must match the id= of the cache mounts in the Dockerfile.
+        mounts: |
+          harvester-go-mod-${{ env.MK_CI_REPO_ID }}
+          harvester-go-build-${{ env.MK_CI_REPO_ID }}
+          harvester-golangci-${{ env.MK_CI_REPO_ID }}
 
     - name: Run make validate
       run: |
-        echo "cache-hit=${{ steps.cache.outputs.cache-hit }} matched-key=${{ steps.cache.outputs.cache-matched-key }}"
+        echo "cache-hit=${{ steps.cache.outputs.cache-hit }}"
         start=$(date +%s)
         make validate MK_REPO_ID="$MK_CI_REPO_ID"
-        echo "::notice title=make validate (${{ matrix.arch }})::$(( $(date +%s) - start ))s, restored key: ${{ steps.cache.outputs.cache-matched-key || 'none' }}"
+        echo "::notice title=make validate (${{ matrix.arch }})::$(( $(date +%s) - start ))s, cache-hit: ${{ steps.cache.outputs.cache-hit }}, key: ${{ steps.cache.outputs.key }}"
 
-    - name: Save Go caches
-      if: ${{ env.GO_CACHE_WRITE == 'true' && steps.cache.outputs.cache-hit != 'true' }}
-      uses: brandboat/harvester-actions/actions/save-buildkit-cache-mounts@888716d1f046e3929959b3e6f0ec4af12e6f7022
-      with:
-        # Saves under <prefix>-<sha>.
-        key-prefix: ${{ steps.cache-config.outputs.prefix }}
-        mounts: ${{ steps.cache-config.outputs.mounts }}
