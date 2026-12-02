@@ -1,0 +1,68 @@
+# TEMPORARY (do not merge): exercise the buildkit-cache-mounts actions on
+# GitHub-hosted runners, since this fork has no runs-on runners for
+# build-factory.yml. Mirrors the cache steps of build-binaries around
+# `make validate`, the step that hits the golangci-lint timeout.
+name: ci-cache-test
+
+on:
+  push:
+    branches:
+      - ci-cache-shared-actions
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: validate (${{ matrix.arch }})
+    runs-on: ${{ matrix.arch == 'x64' && 'ubuntu-24.04' || 'ubuntu-24.04-arm' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
+    env:
+      BUILDX_BUILDER: default
+      MK_CI_REPO_ID: ci-${{ matrix.arch }}
+      GO_CACHE_WRITE: ${{ github.event_name == 'push' && github.ref_type == 'branch' }}
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+    - name: Prepare Go cache keys
+      id: cache-config
+      env:
+        CACHE_PREFIX: harvester-go-v2-${{ runner.os }}-${{ matrix.arch }}-${{ hashFiles('Dockerfile', 'go.mod', 'go.sum', '.golangci.yaml') }}
+      run: |
+        echo "prefix=$CACHE_PREFIX" >> "$GITHUB_OUTPUT"
+        echo "key=$CACHE_PREFIX-$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+        {
+          echo "mounts<<EOF"
+          echo "harvester-go-mod-$MK_CI_REPO_ID"
+          echo "harvester-go-build-$MK_CI_REPO_ID"
+          echo "harvester-golangci-$MK_CI_REPO_ID"
+          echo "EOF"
+        } >> "$GITHUB_OUTPUT"
+
+    - name: Restore Go caches
+      id: cache
+      uses: brandboat/harvester-actions/actions/restore-buildkit-cache-mounts@676bc978aea8b6d9bb9cbf53bbdc18c54204f566
+      with:
+        key: ${{ steps.cache-config.outputs.key }}
+        restore-keys: |
+          ${{ steps.cache-config.outputs.prefix }}-
+        mounts: ${{ steps.cache-config.outputs.mounts }}
+
+    - name: Run make validate
+      run: |
+        echo "cache-hit=${{ steps.cache.outputs.cache-hit }} matched-key=${{ steps.cache.outputs.cache-matched-key }}"
+        start=$(date +%s)
+        make validate MK_REPO_ID="$MK_CI_REPO_ID"
+        echo "::notice title=make validate (${{ matrix.arch }})::$(( $(date +%s) - start ))s, restored key: ${{ steps.cache.outputs.cache-matched-key || 'none' }}"
+
+    - name: Save Go caches
+      if: ${{ env.GO_CACHE_WRITE == 'true' && steps.cache.outputs.cache-hit != 'true' }}
+      uses: brandboat/harvester-actions/actions/save-buildkit-cache-mounts@676bc978aea8b6d9bb9cbf53bbdc18c54204f566
+      with:
+        key: ${{ steps.cache-config.outputs.key }}
+        mounts: ${{ steps.cache-config.outputs.mounts }}
